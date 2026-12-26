@@ -1,0 +1,76 @@
+# Start everything with: docker compose up --build
+# While you build, start only the database: docker compose up -d db
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: postgres # fine here: only this computer can connect
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      # -h makes it wait for the real start, not the short first setup.
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
+      interval: 3s
+      retries: 20
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama:/root/.ollama # keeps downloaded models between restarts
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 3s
+      retries: 20
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  download-models:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["sh", "-c"]
+    command:
+      - ollama pull ${MODEL:-qwen3.5:4b} && ollama pull qwen3-embedding:0.6b
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  # Runs once at every start. Files that didn't change are skipped.
+  load-documents:
+    build: .
+    command: ["sh", "-c", "python get_docs.py && python ingest.py"]
+    environment: &settings
+      MODEL: ${MODEL:-qwen3.5:4b}
+      OLLAMA_URL: http://ollama:11434
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/postgres
+      MODEL_CACHE: /models
+    volumes: &folders
+      - ./documents:/srv/documents
+      - rerank-model:/models
+    depends_on:
+      db:
+        condition: service_healthy
+      download-models:
+        condition: service_completed_successfully
+
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000" # reachable from this computer only
+    environment: *settings
+    volumes: *folders
+    depends_on:
+      load-documents:
+        condition: service_completed_successfully
+
+volumes:
+  database:
+  ollama:
+  rerank-model:

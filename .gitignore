@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.env
+# Your documents stay on your computer. get_docs.py downloads the example set.
+documents/

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Document assistant</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d5dbdb, #37474a); --soft: light-dark(#f1f5f5, #1b2628);
+          --accent: light-dark(#0b6e6e, #5cc8c4); --mark: light-dark(#fff1c7, #4d4014); }
+  body { font: 17px/1.55 system-ui, sans-serif; max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.25rem;
+         background: light-dark(#fff, #121a1b); color: light-dark(#1a2526, #e4ecec); }
+  h1 { font-size: 1.5rem; margin: 0 0 1.25rem; }
+  h2 { font-size: 1rem; margin: 2rem 0 .5rem; }
+  form { display: flex; gap: .5rem; }
+  input { flex: 1; min-width: 0; font: inherit; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
+  button { font: inherit; cursor: pointer; }
+  form button { padding: .6rem 1.2rem; border: 0; border-radius: 8px; background: var(--accent); color: light-dark(#fff, #10201f); font-weight: 600; }
+  form button:disabled { opacity: .5; cursor: wait; }
+  #answer { margin-top: 1.75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #answer.declined { padding: .8rem 1rem; background: var(--soft); border-radius: 8px; }
+  #answer pre { white-space: pre-wrap; background: var(--soft); padding: .8rem; border-radius: 8px; font-size: .9em; margin: 0; }
+  .cite { border: 0; padding: 0 .3em; margin: 0 .1em; border-radius: 4px; background: var(--soft); color: var(--accent); font-size: .85em; font-weight: 600; }
+  details { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .9rem; margin: .5rem 0; }
+  details.found { background: var(--mark); }
+  summary { cursor: pointer; overflow-wrap: anywhere; }
+  details pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .88em/1.5 ui-monospace, monospace; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<h1>Ask your documents</h1>
+<form id="form">
+  <input id="question" aria-label="Question" placeholder="How do I return a 404?" maxlength="1000" required autofocus>
+  <button id="send">Ask</button>
+</form>
+<div id="answer" aria-live="polite"></div>
+<section id="sources" hidden></section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+function make(tag, text, className) {
+  const element = document.createElement(tag);
+  element.textContent = text; // never innerHTML: documents can contain HTML
+  if (className) element.className = className;
+  return element;
+}
+
+function openSource(number) {
+  document.querySelectorAll("details.found").forEach((d) => d.classList.remove("found"));
+  const card = $("source-" + number);
+  card.open = true;
+  card.classList.add("found");
+  card.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+// Show code as code, and turn [1] into a button that opens source 1.
+function showAnswer(text, numbers) {
+  for (const part of text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]+`)/)) {
+    if (part.startsWith("```")) {
+      $("answer").append(make("pre", part.replace(/^```.*\n?|\n?```$/g, "")));
+    } else if (part.startsWith("`")) {
+      $("answer").append(make("code", part.slice(1, -1)));
+    } else {
+      for (const piece of part.split(/(\[\d+(?:\s*,\s*\d+)*\])/)) {
+        const found = /^\[[\d,\s]+\]$/.test(piece) ? piece.match(/\d+/g).map(Number) : null;
+        if (!found) { $("answer").append(piece.replaceAll("**", "")); continue; }
+        for (const number of found.filter((n) => numbers.includes(n))) {
+          const button = make("button", number, "cite");
+          button.title = "Show source " + number;
+          button.addEventListener("click", () => openSource(number));
+          $("answer").append(button);
+        }
+      }
+    }
+  }
+}
+
+function showSources(sources) {
+  $("sources").append(make("h2", "Sources"));
+  for (const source of sources) {
+    const card = document.createElement("details");
+    card.id = "source-" + source.number;
+    const link = make("a", "Open the document here");
+    link.href = source.url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    card.append(make("summary", source.number + ". " + source.heading), make("pre", source.text), link);
+    $("sources").append(card);
+  }
+  $("sources").hidden = false;
+}
+
+$("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("send").disabled = true;
+  $("answer").className = "";
+  $("answer").textContent = "Searching the documents…";
+  $("sources").hidden = true;
+  $("sources").replaceChildren();
+  try {
+    const response = await fetch("/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: $("question").value }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "That question can't be sent.");
+    $("answer").textContent = "";
+    if (!body.answered) $("answer").className = "declined";
+    showAnswer(body.answer, body.sources.map((s) => s.number));
+    if (body.sources.length) showSources(body.sources);
+  } catch (error) {
+    $("answer").className = "declined";
+    $("answer").textContent = error.message;
+  } finally {
+    $("send").disabled = false;
+  }
+});
+</script>
+</body>
+</html>
