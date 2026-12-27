@@ -24,7 +24,7 @@ Put `.md`, `.txt` or `.pdf` files in the `documents` folder, delete the ones you
 
 ## How it works
 
-1. **Split:** each document becomes passages of up to 1,200 characters, cut at its headings.
+1. **Split:** each document becomes passages of up to 1,200 characters (`PASSAGE_CHARS`), cut at its headings.
 2. **Store:** each passage is saved in PostgreSQL with its text and its embedding, a list of 1,024 numbers that stands for its meaning.
 3. **Search:** a question is matched by meaning (pgvector) and by keyword, and the two lists are joined.
 4. **Rerank:** a small model reads the question next to each of the best 20 passages and keeps 5.
@@ -35,6 +35,7 @@ It declines in two places: before the model is asked, when no passage fits, and 
 | Part | Default | Change it with |
 | --- | --- | --- |
 | Answers | `qwen3.5:4b` | `MODEL` |
+| Rules for the answer | `app/prompts/default.txt` | `PROMPT` |
 | Embeddings | `qwen3-embedding:0.6b` | `EMBED_MODEL`, and `EMBED_SIZE` in `app/settings.py` |
 | Reranking | `Xenova/ms-marco-MiniLM-L-6-v2` (English only) | `RERANK_MODEL` |
 
@@ -55,4 +56,41 @@ uv run compare.py "How do I return a 404?"
 uv run pytest
 ```
 
-The tests use a fake model, so they run without a GPU. The database tests are skipped when the database is off.
+These check the code. They use a fake model, so they run without a GPU. The database tests are skipped when the database is off.
+
+## Answer tests
+
+These check the answers: does a change make the assistant better or worse? `evals/questions.jsonl` holds 50 questions about the FastAPI manual. 42 have a correct answer and the sentence that proves it. For the other 8, the right answer is "I don't know".
+
+```bash
+ollama pull ministral-3:8b                  # the second model, which scores the answers
+uv run python -m evals.search               # how often is the right passage found?
+uv run python -m evals.run first            # answer all 50 questions, save them as "first"
+uv run python -m evals.judge first          # score them with the second model
+uv run python -m evals.hand_check first     # score 20 yourself, to check the judge
+```
+
+Change one thing, run it under another name, and compare:
+
+```bash
+PROMPT=careful uv run python -m evals.run careful
+uv run python -m evals.judge careful
+uv run python -m evals.compare first careful
+```
+
+`MODEL=qwen3.5:2b` and `PASSAGE_CHARS=500` work the same way. Your own documents are not touched: the tests use their own tables.
+
+A good answer is **correct** (it agrees with the known answer) and **supported** (the passages it names say everything it says).
+
+How often the search puts the right passage in the top 5:
+
+| Search | Passages up to 1,200 characters | Up to 500 |
+| --- | --- | --- |
+| By meaning | 38 of 42 | 37 of 42 |
+| By keyword | 32 of 42 | 25 of 42 |
+| Both, joined | 38 of 42 | 34 of 42 |
+| Both, reranked | 41 of 42 | 42 of 42 |
+
+### On every pull request
+
+GitHub asks 10 of the questions with the real models, on a computer without a GPU. The check fails when the assistant invents an answer even once, or gets more than one other question wrong. To see it fail, open a pull request that copies `app/prompts/bad.txt` over `app/prompts/default.txt`.

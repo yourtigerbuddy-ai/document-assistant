@@ -8,6 +8,7 @@ https://github.com/fastapi/fastapi/blob/master/LICENSE
 
 import re
 import sys
+from pathlib import Path
 
 import httpx
 
@@ -56,23 +57,23 @@ def add_code(client: httpx.Client, page: str) -> str:
     return re.sub(r"\{\* (?:\.\./)+(\S+\.py)[^\n]*\*\}", code, page)
 
 
-def main() -> None:
-    if DOCUMENTS.is_dir() and any(p.is_file() for p in DOCUMENTS.rglob("[!.]*")):
-        print(f"{DOCUMENTS}/ already has files, so nothing was downloaded.")
+def download(folder: Path) -> None:
+    if folder.is_dir() and any(p.is_file() for p in folder.rglob("[!.]*")):
+        print(f"{folder}/ already has files, so nothing was downloaded.")
         return
     with httpx.Client(timeout=30, transport=httpx.HTTPTransport(retries=3)) as client:
         for number, page in enumerate(PAGES, start=1):
             text = add_code(client, get(client, f"docs/en/docs/{page}.md"))
             url = f"{SITE}/{page.removesuffix('index')}".rstrip("/") + "/"
-            file = DOCUMENTS / f"{page.replace('/', '-')}.md"
+            file = folder / f"{page.replace('/', '-')}.md"
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text(f"<!-- source: {url} -->\n{text}", encoding="utf-8")
             print(f"\r{number} of {len(PAGES)} pages", end="", flush=True)
-    print(f" saved in {DOCUMENTS}/")
+    print(f" saved in {folder}/")
 
 
 if __name__ == "__main__":
     try:
-        main()
+        download(DOCUMENTS)
     except httpx.HTTPError as error:
         sys.exit(f"\nDownload failed: {error}")

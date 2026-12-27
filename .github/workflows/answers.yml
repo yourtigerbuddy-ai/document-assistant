@@ -1,0 +1,64 @@
+# Runs on every pull request: does the assistant still answer correctly?
+# GitHub's computers have no GPU, so this asks only 10 questions.
+name: Answer tests
+
+on:
+  pull_request:
+  workflow_dispatch: # lets you start it by hand
+
+permissions:
+  contents: read
+
+env:
+  OLLAMA_VERSION: v0.40.25
+
+jobs:
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv run --locked ruff check .
+      - run: uv run --locked pytest
+
+  answers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -h 127.0.0.1"
+          --health-interval 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      # Keeps the models between runs, so only the first run downloads them.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.ollama/models
+            ~/.cache/document-assistant
+          key: models-${{ hashFiles('app/settings.py') }}
+
+      - name: Start Ollama
+        run: |
+          # Without the parts for graphics cards, which are most of the download.
+          curl -fsSL "https://github.com/ollama/ollama/releases/download/$OLLAMA_VERSION/ollama-linux-amd64.tar.zst" \
+            | sudo tar --zstd -x -C /usr/local --exclude='*cuda*' --exclude='*vulkan*'
+          nohup ollama serve > ollama.log 2>&1 &
+          timeout 60 sh -c 'until ollama list; do sleep 1; done'
+          ollama pull qwen3.5:4b
+          ollama pull qwen3-embedding:0.6b
+
+      - name: Ask the 10 questions
+        run: uv run --locked python -m evals.check
+
+      - name: Show the Ollama log if something failed
+        if: failure()
+        run: tail -50 ollama.log

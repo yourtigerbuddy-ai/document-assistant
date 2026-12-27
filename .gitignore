@@ -5,3 +5,7 @@ __pycache__/
 .env
 # Your documents stay on your computer. get_docs.py downloads the example set.
 documents/
+
+# The pages for the answer tests are downloaded, and the scores are your own.
+evals/documents/
+evals/results/

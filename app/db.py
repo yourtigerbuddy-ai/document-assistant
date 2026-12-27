@@ -5,7 +5,7 @@ import psycopg
 from app.settings import EMBED_SIZE
 
 TABLES = f"""
-CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS vector SCHEMA public;
 
 CREATE TABLE IF NOT EXISTS documents (
     id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
