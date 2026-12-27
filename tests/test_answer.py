@@ -54,7 +54,13 @@ def test_it_declines_without_asking_the_model_when_nothing_fits(model):
 
 
 @pytest.mark.parametrize(
-    "reply", ["I don't know.", "I don’t know [1].", "I do not know"]
+    "reply",
+    [
+        "I don't know.",
+        "I don’t know [1].",
+        "I do not know",
+        "The passages don't cover this. [1] is about Docker.\n\nI don't know.",
+    ],
 )
 def test_it_declines_when_the_model_does(model, reply):
     model(reply)

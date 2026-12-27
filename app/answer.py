@@ -43,7 +43,10 @@ def answer(question: str, hits: list[Hit]) -> Answer:
     # accepted. Small models sometimes forget the numbers, so it gets two tries.
     for _ in range(2):
         text = write(messages)
-        if re.match(r"i (don['’]t|do not) know\b", text, re.IGNORECASE):
+        # Some models explain first and put "I don't know" on a line of its own.
+        if re.search(
+            r"^i (don['’]t|do not) know\b", text, re.IGNORECASE | re.MULTILINE
+        ):
             break
         numbers = cited(text, len(hits))
         if numbers:

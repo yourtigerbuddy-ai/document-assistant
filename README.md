@@ -91,6 +91,17 @@ How often the search puts the right passage in the top 5:
 | Both, joined | 38 of 42 | 34 of 42 |
 | Both, reranked | 41 of 42 | 42 of 42 |
 
+How many of the 50 answers the judge called good, on an RTX 5060 Ti with 8 GB:
+
+| Version | Good answers | Middle time per question |
+| --- | --- | --- |
+| `qwen3.5:4b`, default prompt | 46 | 1.8 s |
+| `qwen3.5:4b`, careful prompt | 48 | 2.0 s |
+| `qwen3.5:4b`, careful prompt, passages up to 500 | 44 | 1.2 s |
+| `qwen3.5:2b`, careful prompt | 40 | 1.1 s |
+
+The judge is not perfect. In a check by hand it agreed with a person on 15 of 20 answers, and many of its refusals are only about wording. So a small difference means nothing until you read the answers. The default stayed as it was, because no other version was clearly better.
+
 ### On every pull request
 
 GitHub asks 10 of the questions with the real models, on a computer without a GPU. The check fails when the assistant invents an answer even once, or gets more than one other question wrong. To see it fail, open a pull request that copies `app/prompts/bad.txt` over `app/prompts/default.txt`.
